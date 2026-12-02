@@ -19,5 +19,5 @@ MRuby::Build.new("picobrick-test") do |conf|
   conf.gembox "stdlib"
   conf.gem core: "picoruby-bin-picoruby"
   conf.gem core: "picoruby-picotest"
-  conf.gem File.expand_path("..", __dir__)
+  conf.gem File.expand_path("../mrbgems/picobrick-bin", __dir__)
 end
