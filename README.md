@@ -1,40 +1,67 @@
 # picobrick
 
-A small development HTTP server for [PicoRuby](https://github.com/picoruby/picoruby),
-with a `picobrick` command that serves a Rack app from a `config.ru`.
+A small development HTTP server for [PicoRuby](https://github.com/picoruby/picoruby).
+It serves a Rack app from a `config.ru` with the `picobrick` command, on a
+PC or from the shell of an R2P2 device such as a Raspberry Pi Pico 2 W.
 
-- reads an HTTP/1.1 request line, headers, and a `Content-Length` body (a
-  chunked body gets 411)
+- reads an HTTP/1.1 request line, headers, and a `Content-Length` body
 - writes a status line, headers, and body with `content-length`, honoring
   keep-alive or close
-- runs each connection on its own [`Task`](https://github.com/picoruby/picoruby),
-  so one slow or silent connection never blocks the others
-- runs a Rack app (`call(env)` returning `[status, headers, body]`) through
-  `Rackup::Handler::Picobrick`, the handler Sinatra's `run!` picks
+- runs each connection on its own `Task`, so one slow connection does not
+  block the others
+- runs a Rack app through `Rackup::Handler::Picobrick`, which Sinatra's
+  `run!` picks
 
-picobrick needs a PicoRuby build with the mruby VM (`conf.picoruby`), not
-FemtoRuby (mruby/c).
+picobrick runs on PicoRuby's mruby VM (`conf.picoruby`), and on FemtoRuby
+(mruby/c, `conf.femtoruby`) one connection at a time: see
+[On FemtoRuby](#on-femtoruby).
 
 ## Installation
 
 PicoRuby has no runtime gem installer: picobrick is built into the VM from
-your build config. Pick one of these lines.
+a build config in your [PicoRuby checkout](https://github.com/picoruby/picoruby).
+Add one of these lines.
 
 ```ruby
-# the picobrick command, plus the library
-conf.gem github: 'bash0C7/picobrick', branch: 'main', path: 'mrbgems/picobrick-bin'
-
-# the library only (for your own script or firmware)
+# the library line: Picobrick::Server, the Rack handler, and Picobrick::CLI
 conf.gem github: 'bash0C7/picobrick', branch: 'main'
+
+# the PC command line: the library, plus a `picobrick` executable
+# (a POSIX build with the mruby VM only)
+conf.gem github: 'bash0C7/picobrick', branch: 'main', path: 'mrbgems/picobrick-bin'
 ```
 
-Then build PicoRuby as usual. With the first line, `picobrick` is built next
-to `picoruby` in `build/<build name>/bin/` of your PicoRuby checkout.
+A build config for the `picobrick` command on a PC:
 
-The library depends on `picoruby-socket`, `picoruby-machine`, and
-`mruby-task`; the command adds `mruby-compiler`, `mruby-io`, and
-`picoruby-require`. All of them ship with PicoRuby and are pulled in by the
-line above. Nothing needs to be `require`d at runtime.
+```ruby
+# picobrick.rb
+MRuby::Build.new("picobrick") do |conf|
+  conf.toolchain :gcc
+  conf.cc.defines << "PICORB_PLATFORM_POSIX"
+  conf.cc.defines << "MRB_INT64"
+  conf.cc.defines << "MRB_NO_BOXING"
+  conf.cc.defines << "MRB_UTF8_STRING"
+  conf.picoruby
+  conf.linker.libraries << "ssl"
+  conf.linker.libraries << "crypto"
+  conf.gembox "mruby-posix"
+  conf.gembox "minimum"
+  conf.gembox "core"
+  conf.gem github: 'bash0C7/picobrick', branch: 'main', path: 'mrbgems/picobrick-bin'
+end
+```
+
+```sh
+$ cd picoruby
+$ MRUBY_CONFIG=/path/to/picobrick.rb rake all
+$ ls build/picobrick/bin
+mrbc  picobrick  picoruby
+```
+
+The executables are written to `build/<name given to MRuby::Build.new>/bin/`.
+
+The gem's name is `picoruby-picobrick`: another gem depends on it with
+`spec.add_dependency "picoruby-picobrick", github: "bash0C7/picobrick", branch: "main"`.
 
 ## Usage
 
@@ -46,7 +73,8 @@ run ->(env) { [200, { "content-type" => "text/plain" }, ["hello #{env['PATH_INFO
 ```
 
 ```sh
-$ picobrick &
+$ build/picobrick/bin/picobrick &
+picobrick 0.2.0 on http://127.0.0.1:9292
 $ curl http://127.0.0.1:9292/world
 hello /world
 ```
@@ -67,19 +95,83 @@ so it can use only the Ruby and the gems built into it. To pass a `.mrb`,
 compile it with the `mrbc` from the same build: `mrbc -o app.mrb config.ru`.
 Ctrl-C stops the server.
 
-### As a library
+### From the R2P2 shell
 
-Run `Picobrick::Server` from your own script, with the `picoruby` (or your
-firmware) built with picobrick: `picoruby app.rb`. Its app gets a
-`Picobrick::Request` and returns `[status, headers, body_string]`:
+Add the library line to the build config of your R2P2 firmware, in your
+PicoRuby checkout (`build_config/r2p2-picoruby-pico2_w.rb` for a Raspberry
+Pi Pico 2 W), then build it there:
+
+```sh
+$ rake r2p2:picoruby:pico2_w:prod
+```
+
+The firmware is written to `build/r2p2/picoruby/pico2_w/prod/R2P2-PICORUBY-*.uf2`.
+Flash it as any UF2: plug the board in with BOOTSEL held, and copy the
+file to the drive that appears.
+
+On the device, the shell runs a Ruby file in `/bin` as a command. Make
+`/bin/picobrick` with these two lines, and put your `config.ru` on the
+device too:
 
 ```ruby
+require "picobrick"
+Picobrick::CLI.run(ARGV)
+```
+
+Write the files with `vim` in the device's shell, or send them from the PC
+with [picomodem](https://github.com/picoruby/picoruby/tree/master/mrbgems/picoruby-picomodem),
+run by a PC `picoruby` while the device shell waits at its prompt:
+
+```sh
+$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d /dev/cu.usbmodem1101 put picobrick /bin/picobrick
+$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d /dev/cu.usbmodem1101 put config.ru /home/config.ru
+```
+
+Then, in the device's shell, join the Wi-Fi network your PC is on and
+start the server. `nmcli` asks for the SSID and password and saves them;
+`ifconfig` shows the device's address:
+
+```
+$> nmcli
+$> wifi_connect
+$> ifconfig
+$> picobrick -o 0.0.0.0 -p 80 /home/config.ru
+```
+
+```sh
+$ curl http://<device address>/world
+hello /world
+```
+
+### As a library
+
+`Picobrick::Server` serves an app that takes a `Picobrick::Request` and
+returns `[status, headers, body_string]`, without Rack. Run your script with
+a `picoruby` (or firmware) built with the library line:
+
+```ruby
+# app.rb
 app = lambda do |request|
   [200, { "content-type" => "text/plain" }, "#{request.method} #{request.path}\n#{request.body}"]
 end
 
 Picobrick::Server.new(app: app, port: 8899).start
 ```
+
+```sh
+$ build/picobrick/bin/picoruby app.rb &
+$ curl -d hi http://127.0.0.1:8899/echo
+POST /echo
+hi
+```
+
+| `Picobrick::Request` | |
+|---|---|
+| `#method`, `#target`, `#path`, `#query`, `#version` | From the request line: `"GET"`, `"/a?b=1"`, `"/a"`, `"b=1"` (or `nil`), `"HTTP/1.1"` |
+| `#headers` | Hash with lowercased names; a repeated header is joined with `, ` |
+| `#[](name)` | One header, by any case of its name |
+| `#body` | The body String (`""` when none) |
+| `#remote_addr` | The client's address |
 
 `start` blocks the Task that calls it. To keep a device loop running beside
 the server, start it on a Task of its own (`read_sensor` stands for your
@@ -109,15 +201,14 @@ end
 
 | `Picobrick::Server` | |
 |---|---|
-| `#start` | Opens the listener and blocks the calling Task until `shutdown`; the accept loop and each connection run on Tasks of their own |
+| `#start` | Opens the listener and blocks the calling Task until `shutdown` |
 | `#shutdown` (alias `#stop`) | Closes the listener; in-flight connections finish on their own Tasks |
 | `#running?` | `true` while the accept loop is live |
-| `#status` | `:stopped`, `:running`, or `:stopping` |
 
 ### Rack handler and Sinatra
 
-A Rack app runs through the handler, the same as any Rackup-registered
-server:
+A Rack app (`call(env)` returning `[status, headers, body]`) runs through
+the handler, the same as with any Rackup-registered server:
 
 ```ruby
 app = ->(env) { [200, { "content-type" => "text/plain" }, ["ok"]] }
@@ -128,14 +219,44 @@ end
 ```
 
 `run` blocks like `Picobrick::Server#start`; `Rackup::Handler::Picobrick.shutdown`
-stops it from another Task. picobrick defines `Rackup::Handler.register(name, klass)`, `.get(name)`, and
-`.pick(names)` (`LoadError` when none is registered) and registers itself as
-`"picobrick"`.
+stops it from another Task.
 
 For Sinatra, [picoruby-sinatra-covers](https://github.com/udzura/picoruby-sinatra-covers)
 brings `Sinatra::Base` to PicoRuby, and
 [picoruby-sinatra-self-hosted-server](https://github.com/bash0C7/picoruby-sinatra-self-hosted-server)
 makes `App.run!` start picobrick.
+
+### On FemtoRuby
+
+Build FemtoRuby (`conf.femtoruby`) with the library line. `Picobrick::Server`,
+the Rack handler, and `Picobrick::CLI` run there, and so does the R2P2
+shell command on firmware built with `rake r2p2:femtoruby:pico2_w:prod`.
+The `picobrick` executable of the PC command line and Sinatra need the
+mruby VM.
+
+On FemtoRuby:
+
+- `require "picobrick"` before using it (on the mruby VM, the library is
+  loaded when the VM starts, and this `require` does nothing)
+- connections are handled one at a time, and every response is sent with
+  `connection: close`
+- `start` (and the handler's `run`) blocks the whole program: nothing else
+  runs beside the server
+- FemtoRuby has neither `lambda` nor `->`: write the app as an object with
+  `call`, as below, or with `Proc.new`
+- a body is at most 65535 bytes, the longest String FemtoRuby holds
+
+```ruby
+require "picobrick"
+
+class App
+  def call(request)
+    [200, { "content-type" => "text/plain" }, "hello #{request.path}\n"]
+  end
+end
+
+Picobrick::Server.new(app: App.new, host: "0.0.0.0", port: 8080).start
+```
 
 ## Rack env and response
 
@@ -159,26 +280,26 @@ a server:
 - `rack.response_finished` callbacks run in reverse order once the app
   returns, with the error when the app raised
 
-Not supported: chunked request bodies, streaming bodies (`call`),
-`rack.hijack`, early hints, protocol upgrades, and `config.ru` middleware
-(`use`, `map`).
+Not supported: chunked request bodies (answered with 411), streaming bodies
+(`call`), `rack.hijack`, early hints, and protocol upgrades.
 
-A request with a malformed request line or HTTP version gets 400;
-`Picobrick::Error` (and its subclasses `BadRequest`, `LengthRequired`) carry
-the status. An app that raises gets 500.
+A request with a malformed request line or HTTP version gets 400, and an
+app that raises gets 500.
 
 ## Testing
+
+For development of picobrick itself:
 
 ```
 rake test
 ```
 
-Clones PicoRuby's latest master into `vendor/` on the first run, builds it
-with `test/build_config.rb` (which builds in `mrbgems/picobrick-bin` and so
-picobrick itself), and runs `test/` with
+Clones PicoRuby's master into `vendor/` on the first run, builds it with
+`test/build_config.rb` (mruby VM) and `test/femtoruby_build_config.rb`
+(FemtoRuby), and runs `test/` on each with
 [picoruby-picotest](https://github.com/picoruby/picoruby/tree/master/mrbgems/picoruby-picotest).
-`rake clean` removes
-`vendor/`; `rake clean_test` runs both in sequence.
+`rake test:picoruby` and `rake test:femtoruby` run one of them. `rake clean`
+removes `vendor/`.
 
 ## License
 
