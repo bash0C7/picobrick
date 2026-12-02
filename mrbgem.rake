@@ -12,6 +12,8 @@ MRuby::Gem::Specification.new("picobrick") do |spec|
   spec.add_dependency "picoruby-machine"   # $stderr
 
   # PicoRubyはmrubyのcore gemをpicoruby-mrubyの下に持つ
-  spec.add_dependency "mruby-task",        # Task・sleep_ms
-                      gemdir: File.join(MRUBY_ROOT, "mrbgems", "picoruby-mruby", "lib", "mruby", "mrbgems", "mruby-task")
+  mruby_gems = File.join(MRUBY_ROOT, "mrbgems", "picoruby-mruby", "lib", "mruby", "mrbgems")
+  spec.add_dependency "mruby-task", gemdir: File.join(mruby_gems, "mruby-task")              # Task・sleep_ms
+  spec.add_dependency "mruby-string-ext", gemdir: File.join(mruby_gems, "mruby-string-ext")  # start_with?・strip・tr・<<
+  spec.add_dependency "mruby-object-ext", gemdir: File.join(mruby_gems, "mruby-object-ext")  # nil.to_i
 end

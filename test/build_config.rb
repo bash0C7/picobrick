@@ -16,8 +16,8 @@ MRuby::Build.new("picobrick-test") do |conf|
   conf.gembox "mruby-posix"
   conf.gembox "minimum"
   conf.gembox "core"
-  conf.gembox "stdlib"
   conf.gem core: "picoruby-bin-picoruby"
+  conf.gembox "stdlib"
   conf.gem core: "picoruby-picotest"
   conf.gem File.expand_path("../mrbgems/picobrick-bin", __dir__)
 end
