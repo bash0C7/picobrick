@@ -1,17 +1,14 @@
 module Picobrick
   class CLI
     USAGE = "usage: picobrick [-o HOST] [-p PORT] [FILE]"
+    LOADED = {}
 
     module DSL
       private
 
       def run(app)
-        Picobrick::CLI.app = app
+        Picobrick::CLI::LOADED[:app] = app
       end
-    end
-
-    class << self
-      attr_accessor :app
     end
 
     def self.run(argv)
@@ -65,9 +62,9 @@ module Picobrick
         return 1
       end
       Object.include(DSL)
-      CLI.app = nil
+      LOADED.delete(:app)
       load(File.expand_path(file))
-      app = CLI.app
+      app = LOADED[:app]
       if app.nil?
         $stderr.puts "picobrick: #{file} did not call run"
         return 1

@@ -2,10 +2,6 @@ class PicobrickCLITest < Picotest::Test
   PORT = 18_897
   DIR = "/tmp"
 
-  def setup
-    skip "the picobrick command is built for PicoRuby only" if femtoruby?
-  end
-
   def write(name, source)
     path = "#{DIR}/#{name}"
     File.open(path, "w") { |f| f.write(source) }
@@ -33,6 +29,7 @@ class PicobrickCLITest < Picotest::Test
   end
 
   def test_config_ru_is_served
+    skip "FemtoRuby cannot run the server in a Task beside the test" if femtoruby?
     path = write("picobrick_cli_test.ru", "run ->(env) { [200, {}, [\"cli \" + env['PATH_INFO']]] }\n")
     Task.new { Picobrick::CLI.run(["-p", PORT.to_s, path]) }
     socket = nil
