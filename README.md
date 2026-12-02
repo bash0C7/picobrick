@@ -75,8 +75,6 @@ $ ls build/picobrick/bin
 mrbc  picobrick  picoruby
 ```
 
-The executables are written to `build/<name given to MRuby::Build.new>/bin/`.
-
 The gem's name is `picoruby-picobrick`: another gem depends on it with
 `spec.add_dependency "picoruby-picobrick", github: "bash0C7/picobrick", branch: "main"`.
 
@@ -114,46 +112,25 @@ Ctrl-C stops the server.
 
 ### From the R2P2 shell
 
-Add the library line to the build config of your R2P2 firmware, in your
-PicoRuby checkout (`build_config/r2p2-picoruby-pico2_w.rb` for a Raspberry
-Pi Pico 2 W), then build it there:
+Add the library line to the build config of your R2P2 firmware
+(`build_config/r2p2-picoruby-pico2_w.rb` for a Raspberry Pi Pico 2 W), then
+build and flash it:
 
 ```sh
 $ rake r2p2:picoruby:pico2_w:prod
 ```
 
-The firmware is written to `build/r2p2/picoruby/pico2_w/prod/R2P2-PICORUBY-*.uf2`.
-Flash it as any UF2: plug the board in with BOOTSEL held, and copy the
-file to the drive that appears.
-
-On the device, the shell runs a Ruby file in `/bin` as a command. Make
-`/bin/picobrick` with these two lines, and put your `config.ru` on the
-device too (it can use only the gems built into the firmware):
+Put `/bin/picobrick` with these two lines, and your `config.ru`, on the
+device:
 
 ```ruby
 require "picobrick"
 Picobrick::CLI.run(ARGV)
 ```
 
-Write the files with `vim` in the device's shell, or send them from the PC
-with [picomodem](https://github.com/picoruby/picoruby/tree/master/mrbgems/picoruby-picomodem),
-run in the PicoRuby checkout by a PC `picoruby` while the device shell waits
-at its prompt:
-
-```sh
-$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d <serial device> put picobrick /bin/picobrick
-$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d <serial device> put config.ru /home/config.ru
-```
-
-Then, in the device's shell, join a Wi-Fi network and start the server.
-`nmcli` asks for the country code, the SSID, the password, and whether to
-auto-connect, retry, and use the watchdog, and saves the answers;
-`wifi_connect` joins the network, and `ifconfig` shows the device's address:
+With the device on Wi-Fi, start the server from its shell:
 
 ```
-$> nmcli
-$> wifi_connect
-$> ifconfig
 $> picobrick -o 0.0.0.0 -p 80 /home/config.ru
 ```
 
@@ -161,9 +138,6 @@ $> picobrick -o 0.0.0.0 -p 80 /home/config.ru
 $ curl http://<device address>/world
 hello /world
 ```
-
-The Pico 2 W joins 2.4 GHz networks only, and a client reaches the device
-only on a network that lets its clients talk to each other.
 
 ### As a library
 
