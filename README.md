@@ -1,8 +1,9 @@
 # picobrick
 
-A small development HTTP server for [PicoRuby](https://github.com/picoruby/picoruby).
-It serves a Rack app from a `config.ru` with the `picobrick` command, on a
-PC or from the shell of an R2P2 device such as a Raspberry Pi Pico 2 W.
+A small HTTP/1.1 server for [PicoRuby](https://github.com/picoruby/picoruby).
+Like `rackup` with WEBrick on CRuby, it serves the Rack app of a
+`config.ru`, on a PC or from the shell of an R2P2 device such as a
+Raspberry Pi Pico 2 W.
 
 - reads an HTTP/1.1 request line, headers, and a `Content-Length` body
 - writes a status line, headers, and body with `content-length`, honoring
@@ -16,11 +17,27 @@ picobrick runs on PicoRuby's mruby VM (`conf.picoruby`), and on FemtoRuby
 (mruby/c, `conf.femtoruby`) one connection at a time: see
 [On FemtoRuby](#on-femtoruby).
 
+## For WEBrick and Rack users
+
+picobrick has WEBrick's connection and HTTP layers, without servlets or a
+mount table: it calls one app. The Rack handler, which lives in the
+`rackup` gem on CRuby, is part of picobrick.
+
+| On CRuby | With picobrick |
+|---|---|
+| `gem install webrick` | `conf.gem` in a PicoRuby build config: gems are built into the VM |
+| `rackup config.ru` | `picobrick config.ru` |
+| `Rackup::Handler::WEBrick.run(app, Port: 9292)` | `Rackup::Handler::Picobrick.run(app, Port: 9292)` |
+| `Rackup::Handler.pick(["webrick"])` | `Rackup::Handler.pick(["picobrick"])` |
+| a Thread per connection | a `Task` per connection (mruby VM) |
+| `use` and `map` in `config.ru` | `run` only |
+| servlets, `FileHandler`, authentication, SSL | none |
+
 ## Installation
 
-PicoRuby has no runtime gem installer: picobrick is built into the VM from
-a build config in your [PicoRuby checkout](https://github.com/picoruby/picoruby).
-Add one of these lines.
+picobrick is built into the VM from a build config in your
+[PicoRuby checkout](https://github.com/picoruby/picoruby). Add one of these
+lines inside its `MRuby::Build` block.
 
 ```ruby
 # the library line: Picobrick::Server, the Rack handler, and Picobrick::CLI
@@ -74,7 +91,6 @@ run ->(env) { [200, { "content-type" => "text/plain" }, ["hello #{env['PATH_INFO
 
 ```sh
 $ build/picobrick/bin/picobrick &
-picobrick 0.2.0 on http://127.0.0.1:9292
 $ curl http://127.0.0.1:9292/world
 hello /world
 ```
@@ -90,8 +106,9 @@ usage: picobrick [-o HOST] [-p PORT] [FILE]
 | `-p PORT` | `9292` | |
 | `-v` / `-h` | | Version / usage |
 
-The file supports `run` only (no `use` or `map`), and runs in the same VM,
-so it can use only the Ruby and the gems built into it. To pass a `.mrb`,
+The file supports `run` only: `use` or `map` stops the command with a
+`NoMethodError`. It runs in the same VM, so it can use only the gems built
+into it. To pass a `.mrb`,
 compile it with the `mrbc` from the same build: `mrbc -o app.mrb config.ru`.
 Ctrl-C stops the server.
 
@@ -111,7 +128,7 @@ file to the drive that appears.
 
 On the device, the shell runs a Ruby file in `/bin` as a command. Make
 `/bin/picobrick` with these two lines, and put your `config.ru` on the
-device too:
+device too (it can use only the gems built into the firmware):
 
 ```ruby
 require "picobrick"
@@ -120,16 +137,18 @@ Picobrick::CLI.run(ARGV)
 
 Write the files with `vim` in the device's shell, or send them from the PC
 with [picomodem](https://github.com/picoruby/picoruby/tree/master/mrbgems/picoruby-picomodem),
-run by a PC `picoruby` while the device shell waits at its prompt:
+run in the PicoRuby checkout by a PC `picoruby` while the device shell waits
+at its prompt:
 
 ```sh
-$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d /dev/cu.usbmodem1101 put picobrick /bin/picobrick
-$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d /dev/cu.usbmodem1101 put config.ru /home/config.ru
+$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d <serial device> put picobrick /bin/picobrick
+$ picoruby mrbgems/picoruby-picomodem/tools/picomodem.rb -d <serial device> put config.ru /home/config.ru
 ```
 
-Then, in the device's shell, join the Wi-Fi network your PC is on and
-start the server. `nmcli` asks for the SSID and password and saves them;
-`ifconfig` shows the device's address:
+Then, in the device's shell, join a Wi-Fi network and start the server.
+`nmcli` asks for the country code, the SSID, the password, and whether to
+auto-connect, retry, and use the watchdog, and saves the answers;
+`wifi_connect` joins the network, and `ifconfig` shows the device's address:
 
 ```
 $> nmcli
@@ -143,11 +162,15 @@ $ curl http://<device address>/world
 hello /world
 ```
 
+The Pico 2 W joins 2.4 GHz networks only, and a client reaches the device
+only on a network that lets its clients talk to each other.
+
 ### As a library
 
 `Picobrick::Server` serves an app that takes a `Picobrick::Request` and
 returns `[status, headers, body_string]`, without Rack. Run your script with
-a `picoruby` (or firmware) built with the library line:
+a `picoruby` (or firmware) built with either line, such as the `picoruby` of
+the PC build above:
 
 ```ruby
 # app.rb
@@ -219,7 +242,8 @@ end
 ```
 
 `run` blocks like `Picobrick::Server#start`; `Rackup::Handler::Picobrick.shutdown`
-stops it from another Task.
+stops it from another Task. Without `Host:` and `Port:`, it listens on
+`127.0.0.1:8080`.
 
 For Sinatra, [picoruby-sinatra-covers](https://github.com/udzura/picoruby-sinatra-covers)
 brings `Sinatra::Base` to PicoRuby, and
@@ -228,23 +252,21 @@ makes `App.run!` start picobrick.
 
 ### On FemtoRuby
 
-Build FemtoRuby (`conf.femtoruby`) with the library line. `Picobrick::Server`,
-the Rack handler, and `Picobrick::CLI` run there, and so does the R2P2
-shell command on firmware built with `rake r2p2:femtoruby:pico2_w:prod`.
-The `picobrick` executable of the PC command line and Sinatra need the
-mruby VM.
+Build FemtoRuby (`conf.femtoruby`) with the library line.
+`Picobrick::Server`, the Rack handler, and `Picobrick::CLI` run there. The
+`picobrick` executable of the PC command line and Sinatra need the mruby VM.
 
 On FemtoRuby:
 
-- `require "picobrick"` before using it (on the mruby VM, the library is
-  loaded when the VM starts, and this `require` does nothing)
+- write `require "picobrick"` before using it (on the mruby VM, the same
+  line does nothing)
 - connections are handled one at a time, and every response is sent with
   `connection: close`
 - `start` (and the handler's `run`) blocks the whole program: nothing else
   runs beside the server
 - FemtoRuby has neither `lambda` nor `->`: write the app as an object with
   `call`, as below, or with `Proc.new`
-- a body is at most 65535 bytes, the longest String FemtoRuby holds
+- a String, and so a body, is at most 65535 bytes
 
 ```ruby
 require "picobrick"
@@ -281,7 +303,8 @@ a server:
   returns, with the error when the app raised
 
 Not supported: chunked request bodies (answered with 411), streaming bodies
-(`call`), `rack.hijack`, early hints, and protocol upgrades.
+(a body that responds to `call`), `rack.hijack`, early hints, and protocol
+upgrades.
 
 A request with a malformed request line or HTTP version gets 400, and an
 app that raises gets 500.
