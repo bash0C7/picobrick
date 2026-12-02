@@ -10,6 +10,8 @@
 #
 # mrblibはファイル名順にcompileされるので、このファイルが最初に来て名前空間と
 # 例外を用意し、picobrick_*.rbが続く。
+require "socket"
+
 module Picobrick
   VERSION = "0.2.0"
 

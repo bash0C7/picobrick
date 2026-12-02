@@ -86,7 +86,7 @@ class PicobrickResponseTest < Picotest::Test
   end
 
   def test_persistent_send_errors_are_raised
-    socket = ScriptedSocket.new([:raise] * (Picobrick::Response::MAX_WRITE_RETRIES + 1))
+    socket = ScriptedSocket.new(Array.new(Picobrick::Response::MAX_WRITE_RETRIES + 1, :raise))
     assert_raise(RuntimeError) { Picobrick::Response.safe_write(socket, "x") }
   end
 end

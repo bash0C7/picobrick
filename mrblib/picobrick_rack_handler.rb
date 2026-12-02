@@ -12,16 +12,16 @@
 # `shutdown`)に合わせる。`::Picobrick::Server`は`run`を呼んだときに引く。
 module Rackup
   module Handler
-    @handlers = {}
+    HANDLERS = {}
 
     def self.register(name, klass)
-      @handlers[name.to_s] = klass
+      HANDLERS[name.to_s] = klass
     end
 
     def self.get(name)
       return nil if name.nil?
 
-      @handlers[name.to_s]
+      HANDLERS[name.to_s]
     end
 
     # CRubyと同じく、どれも無ければLoadErrorを投げる
@@ -35,20 +35,22 @@ module Rackup
     end
 
     class Picobrick
+      RUNNING = {}
+
       def self.run(app, **options)
         adapter = new(app, (options[:Port] || 8080).to_i)
-        @server = ::Picobrick::Server.new(
+        server = ::Picobrick::Server.new(
           app: adapter,
           host: (options[:Host] || "127.0.0.1").to_s,
           port: (options[:Port] || 8080).to_i
         )
-        yield @server if block_given?
-        @server.start
+        RUNNING[:server] = server
+        yield server if block_given?
+        server.start
       end
 
       def self.shutdown
-        server = @server
-        @server = nil
+        server = RUNNING.delete(:server)
         server.shutdown if server
       end
 

@@ -12,6 +12,7 @@
 module Picobrick
   class Server
     ACCEPT_POLL_MS = 10
+    CONCURRENT = RUBY_ENGINE == "mruby"
 
     attr_reader :host, :port, :status
 
@@ -31,8 +32,12 @@ module Picobrick
       # `TCPServer#addr`が無いので、portは渡された値を覚えておくだけ
       @listener = TCPServer.new(@host, @port)
       @status = :running
-      server = self
-      Task.new(name: "picobrick-accept") { server.accept_loop }.join
+      if CONCURRENT
+        server = self
+        Task.new(name: "picobrick-accept") { server.accept_loop }.join
+      else
+        accept_loop
+      end
       @status = :stopped
     end
 
@@ -71,6 +76,8 @@ module Picobrick
     end
 
     def spawn_connection(client)
+      return serve(client) unless CONCURRENT
+
       server = self
       Task.new { server.serve(client) }
     end
@@ -87,7 +94,7 @@ module Picobrick
 
         client.read_timeout_ms = @request_timeout * 1000
         count += 1
-        keep_alive = request.keep_alive? && count < @max_keep_alive_requests && running?
+        keep_alive = CONCURRENT && request.keep_alive? && count < @max_keep_alive_requests && running?
         status, headers, body = call_app(request)
         Response.write(client, status, headers, body,
                        keep_alive: keep_alive, head_only: request.method == "HEAD")

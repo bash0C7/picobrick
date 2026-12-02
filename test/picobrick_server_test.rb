@@ -1,6 +1,10 @@
 class PicobrickServerTest < Picotest::Test
   PORT = 18_899
 
+  def setup
+    skip "FemtoRuby cannot run the server in a Task beside the test" if femtoruby?
+  end
+
   def start(app, **options)
     @server = Picobrick::Server.new(app: app, port: PORT, **options)
     server = @server

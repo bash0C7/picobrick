@@ -2,6 +2,10 @@ class PicobrickCLITest < Picotest::Test
   PORT = 18_897
   DIR = "/tmp"
 
+  def setup
+    skip "the picobrick command is built for PicoRuby only" if femtoruby?
+  end
+
   def write(name, source)
     path = "#{DIR}/#{name}"
     File.open(path, "w") { |f| f.write(source) }

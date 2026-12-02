@@ -39,10 +39,13 @@ module Picobrick
       return false unless version.start_with?("HTTP/")
 
       number = version[5, version.length - 5]
-      digit = ->(c) { c >= "0" && c <= "9" }
-      return digit.call(number) if number.length == 1
+      return digit?(number) if number.length == 1
 
-      number.length == 3 && digit.call(number[0]) && number[1] == "." && digit.call(number[2])
+      number.length == 3 && digit?(number[0]) && number[1] == "." && digit?(number[2])
+    end
+
+    def self.digit?(c)
+      c >= "0" && c <= "9"
     end
 
     def self.parse_headers(lines)

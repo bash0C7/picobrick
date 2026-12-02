@@ -87,7 +87,7 @@ class PicobrickRackEnvTest < Picotest::Test
   def test_normalize_does_not_copy_a_single_part_body
     part = "big body"
     _status, _headers, body = Picobrick::RackEnv.normalize_response({ "REQUEST_METHOD" => "GET" }, 200, {}, [part])
-    assert(body.equal?(part))
+    assert_equal(part.object_id, body.object_id)
   end
 
   def test_normalize_keeps_the_head_body_for_content_length
@@ -128,8 +128,8 @@ class PicobrickRackEnvTest < Picotest::Test
   def test_response_finished_callbacks_all_run_even_if_one_raises
     calls = []
     env = env_for("REQUEST_METHOD" => "GET")
-    env["rack.response_finished"] << ->(_e, status, _h, _err) { calls << status }
-    env["rack.response_finished"] << ->(_e, _s, _h, _err) { raise "boom" }
+    env["rack.response_finished"] << Proc.new { |_e, status, _h, _err| calls << status }
+    env["rack.response_finished"] << Proc.new { |_e, _s, _h, _err| raise "boom" }
     Picobrick::RackEnv.run_response_finished(env, 200, {}, nil)
     assert_equal([200], calls)
   end
@@ -137,8 +137,8 @@ class PicobrickRackEnvTest < Picotest::Test
   def test_response_finished_callbacks_run_in_reverse_order
     calls = []
     env = env_for("REQUEST_METHOD" => "GET")
-    env["rack.response_finished"] << ->(_e, _s, _h, _err) { calls << :first }
-    env["rack.response_finished"] << ->(_e, _s, _h, _err) { calls << :second }
+    env["rack.response_finished"] << Proc.new { |_e, _s, _h, _err| calls << :first }
+    env["rack.response_finished"] << Proc.new { |_e, _s, _h, _err| calls << :second }
     Picobrick::RackEnv.run_response_finished(env, 200, {}, nil)
     assert_equal([:second, :first], calls)
   end

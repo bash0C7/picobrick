@@ -7,7 +7,7 @@ MRuby::Gem::Specification.new("picobrick-bin") do |spec|
   spec.add_dependency "picoruby-mruby"
   spec.add_dependency "mruby-io", gemdir: File.join(MRUBY_ROOT, "mrbgems", "picoruby-mruby", "lib", "mruby", "mrbgems", "mruby-io")
   spec.add_dependency "picoruby-require"
-  spec.add_dependency "picobrick", gemdir: File.expand_path("../..", dir)
+  spec.add_dependency "picoruby-picobrick", gemdir: File.expand_path("../..", dir)
 
   build.bins << "picobrick"
 
