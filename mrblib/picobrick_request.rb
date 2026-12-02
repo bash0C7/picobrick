@@ -1,15 +1,13 @@
 # Picobrick::Request。request line・header・Content-Lengthのbodyを読む。
 #
-# PicoRuby POSIX buildのsocketで実機確認した制約(旧app/admin/backend/http_server.rb
-# から引き継ぐ):
-# - `gets`は引数(読み取り上限)を渡すとTypeErrorになる。引数無しでのみ使う。
-# - `Struct`が無い。`Data.define`はフィールド名`method`が`Object#method`を
-#   上書きしない。属性は普通のattr_readerで持つ。
+# PicoRubyでは`Struct`が無い。`Data.define`はフィールド名`method`が
+# `Object#method`を上書きしない。属性は普通のattr_readerで持つ。
 module Picobrick
   class Request
     MAX_HEADER_LINES = 100
 
     attr_reader :method, :target, :path, :query, :version, :headers, :body
+    attr_accessor :remote_addr
 
     def initialize
       @headers = {}
@@ -24,6 +22,7 @@ module Picobrick
 
       @method, @target, @path, @query, @version = self.class.parse_request_line(line)
       raise BadRequest, "bad request line" if @method.nil? || @path.nil? || @path.empty?
+      raise BadRequest, "bad HTTP version" unless self.class.valid_version?(@version)
 
       @headers = self.class.parse_headers(read_header_lines(socket))
       @body = read_body(socket)
@@ -36,6 +35,16 @@ module Picobrick
       [method, target, path, query, version || "HTTP/1.0"]
     end
 
+    def self.valid_version?(version)
+      return false unless version.start_with?("HTTP/")
+
+      number = version[5, version.length - 5]
+      digit = ->(c) { c >= "0" && c <= "9" }
+      return digit.call(number) if number.length == 1
+
+      number.length == 3 && digit.call(number[0]) && number[1] == "." && digit.call(number[2])
+    end
+
     def self.parse_headers(lines)
       headers = {}
       lines.each do |line|
@@ -44,7 +53,9 @@ module Picobrick
         key, value = line.split(":", 2)
         next if value.nil?
 
-        headers[key.strip.downcase] = value.strip
+        key = key.strip.downcase
+        value = value.strip
+        headers[key] = headers[key] ? "#{headers[key]}, #{value}" : value
       end
       headers
     end

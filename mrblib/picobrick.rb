@@ -11,7 +11,7 @@
 # mrblibはファイル名順にcompileされるので、このファイルが最初に来て名前空間と
 # 例外を用意し、picobrick_*.rbが続く。
 module Picobrick
-  VERSION = "0.1.0"
+  VERSION = "0.2.0"
 
   # requestを読んでいる途中で分かった、返すべき4xx。
   class Error < StandardError
@@ -32,7 +32,7 @@ module Picobrick
   REASONS = {
     100 => "Continue", 101 => "Switching Protocols",
     200 => "OK", 201 => "Created", 202 => "Accepted", 204 => "No Content",
-    206 => "Partial Content",
+    205 => "Reset Content", 206 => "Partial Content",
     301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified",
     307 => "Temporary Redirect", 308 => "Permanent Redirect",
     400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found",
@@ -45,5 +45,11 @@ module Picobrick
 
   def self.reason_phrase(status)
     REASONS[status.to_i] || ""
+  end
+
+  def self.bodiless_status?(status)
+    return true if status >= 100 && status < 200
+
+    status == 204 || status == 205 || status == 304
   end
 end

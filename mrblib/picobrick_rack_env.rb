@@ -1,8 +1,9 @@
 # Rack SPECのサーバー側の義務: requestからenvを作り、appの返り値を書き出せる形に
 # 整える。CRubyでは各サーバー(Puma等)が自分で持つ仕事なので、picobrickが持つ
 # (`Rackup::Handler::Picobrick`が使う)。細かい規則はudzura/picoruby-cloudflare-worker-wasm
-# の`RackAdapter`の振る舞いに合わせる(response headerは小文字、1xx/204/304では
-# bodyを捨てる、`rack.response_finished`を用意する)。HEADのbodyは捨てない:
+# の`RackAdapter`の振る舞いに合わせる(response headerは小文字、`rack.`で始まる
+# headerは送らない、1xx/204/205/304ではbodyとcontent-type・content-lengthを捨てる、
+# `rack.response_finished`を用意して逆順に呼ぶ)。HEADのbodyは捨てない:
 # Content-LengthをGETと同じにするため、bodyを送らない判断はサーバーに任せる。
 #
 # PicoRubyに無いメソッド(`each_with_object`・`max_by`等)は使わない。
@@ -101,14 +102,19 @@ module Picobrick
     # (書き出し側が行に分ける)。
     def self.normalize_response(env, status, headers, body)
       status = status.to_i
+      bodiless = Picobrick.bodiless_status?(status)
       normalized = {}
       (headers || {}).each do |name, value|
         key = name.to_s.downcase
+        next if key.start_with?("rack.")
+        next if bodiless && (key == "content-type" || key == "content-length")
+
         normalized[key] = value.is_a?(Array) ? value.join("\n") : value.to_s
       end
-      content = drop_body?(env, status) ? "" : join_body(body)
-      body.close if body.respond_to?(:close)
+      content = bodiless ? "" : join_body(body)
       [status, normalized, content]
+    ensure
+      body.close if body.respond_to?(:close)
     end
 
     # 部品が1つなら、その文字列をそのまま使う(複製しない)。PicoRubyのheapは固定
@@ -127,19 +133,13 @@ module Picobrick
       parts.join
     end
 
-    def self.drop_body?(_env, status)
-      return true if status >= 100 && status < 200
-
-      status == 204 || status == 304
-    end
-
-    # env["rack.response_finished"]に積まれたcallbackを呼ぶ。1つが投げても
+    # env["rack.response_finished"]に積まれたcallbackを逆順に呼ぶ。1つが投げても
     # 残りは呼ぶ(Rack SPEC)。
     def self.run_response_finished(env, status, headers, error)
       callbacks = env["rack.response_finished"]
       return unless callbacks.is_a?(Array)
 
-      callbacks.each do |callback|
+      callbacks.reverse.each do |callback|
         begin
           callback.call(env, status, headers, error)
         rescue StandardError => e

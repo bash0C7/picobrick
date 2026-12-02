@@ -107,6 +107,7 @@ module Picobrick
     # 読めなければnil。4xxにあたるものは返してからnil。
     def read_request(client)
       request = Request.new
+      request.remote_addr = client.remote_host
       return nil unless request.parse(client)
 
       request

@@ -52,6 +52,23 @@ class PicobrickRequestTest < Picotest::Test
     assert_nil(headers["late"])
   end
 
+  def test_parse_headers_joins_repeated_headers
+    headers = Picobrick::Request.parse_headers(["Accept: a\r\n", "accept: b\r\n"])
+    assert_equal("a, b", headers["accept"])
+  end
+
+  def test_valid_versions
+    assert(Picobrick::Request.valid_version?("HTTP/1.1"))
+    assert(Picobrick::Request.valid_version?("HTTP/2"))
+    assert_false(Picobrick::Request.valid_version?("HTTP/1.x"))
+    assert_false(Picobrick::Request.valid_version?("HTTP/11"))
+    assert_false(Picobrick::Request.valid_version?("FOO/1.1"))
+  end
+
+  def test_bad_version_is_a_bad_request
+    assert_raise(Picobrick::BadRequest) { parse("GET / XTTP/1.1\r\n\r\n") }
+  end
+
   def test_parse_reads_the_body_by_content_length
     ok, request = parse("POST /p HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhelloEXTRA")
     assert(ok)

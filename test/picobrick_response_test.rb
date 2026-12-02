@@ -1,16 +1,18 @@
 # picobrickのresponse書き出し(mrblib/picobrick_response.rb)。
 class PicobrickResponseTest < Picotest::Test
-  # `write`の返り値(書けたbyte数・0・例外)を台本どおりに返すsocket。
-  # 台本が尽きたら、渡されたものを全部書けたことにする。
+  # `send`の返り値(送れたbyte数・例外)を台本どおりに返すsocket。
+  # 台本が尽きたら、渡されたものを全部送れたことにする。
   class ScriptedSocket
-    attr_reader :written
+    attr_reader :written, :sizes
 
     def initialize(script = [])
       @script = script
       @written = ""
+      @sizes = []
     end
 
-    def write(data)
+    def send(data, _flags)
+      @sizes << data.bytesize
       step = @script.shift
       raise "send failed" if step == :raise
 
@@ -35,10 +37,22 @@ class PicobrickResponseTest < Picotest::Test
     assert(head.include?("set-cookie: a=1\r\nset-cookie: b=2\r\n"))
   end
 
+  def test_head_has_no_length_for_bodiless_statuses
+    [101, 204, 205, 304].each do |status|
+      assert_false(Picobrick::Response.head(status, {}, 0, true).include?("content-length"))
+    end
+  end
+
   def test_write_sends_head_and_body
     socket = ScriptedSocket.new
     Picobrick::Response.write(socket, 200, {}, "hi", keep_alive: false)
     assert(socket.written.end_with?("\r\n\r\nhi"))
+  end
+
+  def test_write_drops_the_body_of_a_bodiless_status
+    socket = ScriptedSocket.new
+    Picobrick::Response.write(socket, 204, {}, "x")
+    assert(socket.written.end_with?("\r\n\r\n"))
   end
 
   def test_head_only_skips_the_body_but_keeps_the_length
@@ -57,20 +71,22 @@ class PicobrickResponseTest < Picotest::Test
     assert_equal(body.bytes, socket.written.bytes)
   end
 
-  def test_zero_writes_are_retried
-    socket = ScriptedSocket.new([0, 0, 2])
-    Picobrick::Response.safe_write(socket, "abcd")
-    assert_equal("abcd", socket.written)
+  def test_large_data_is_sent_in_chunks_no_larger_than_chunk
+    socket = ScriptedSocket.new
+    data = "a" * (Picobrick::Response::CHUNK * 3 + 7)
+    Picobrick::Response.safe_write(socket, data)
+    assert_equal(data, socket.written)
+    assert_equal(Picobrick::Response::CHUNK, socket.sizes.max)
   end
 
-  def test_a_few_write_errors_are_retried
+  def test_send_errors_are_retried
     socket = ScriptedSocket.new([:raise, :raise])
     Picobrick::Response.safe_write(socket, "ok")
     assert_equal("ok", socket.written)
   end
 
-  def test_persistent_write_errors_are_raised
-    socket = ScriptedSocket.new([:raise] * 10)
+  def test_persistent_send_errors_are_raised
+    socket = ScriptedSocket.new([:raise] * (Picobrick::Response::MAX_WRITE_RETRIES + 1))
     assert_raise(RuntimeError) { Picobrick::Response.safe_write(socket, "x") }
   end
 end

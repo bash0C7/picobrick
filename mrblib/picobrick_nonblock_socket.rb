@@ -5,10 +5,9 @@
 # 1本の接続がrequestを送らずに黙っているだけで、他の接続を扱うTaskまで
 # 止まってしまう(旧HttpServerでkeep-aliveを撤回したhead-of-line blocking)。
 #
-# 実機で確かめた`read_nonblock`の性質(test/admin_vm_premise_test.rb):
-# データが無ければnil、相手が閉じていればEOFError。nilのあいだは短く
-# sleepしてTaskを譲る(`Task.pass`だけだと、他に動くTaskが無いときに
-# CPUを空回しする)。
+# `read_nonblock`の性質: データが無ければnil、相手が閉じていればEOFError。
+# nilのあいだは短くsleepしてTaskを譲る(`Task.pass`だけだと、他に動くTaskが
+# 無いときにCPUを空回しする)。
 #
 # 待ちの上限は`read_timeout_ms`(未設定ならBasicSocket::READ_TIMEOUT_MS)。
 # 過ぎたらpicoruby-socketのevent queue版と同じくSocketErrorを投げ、socketは

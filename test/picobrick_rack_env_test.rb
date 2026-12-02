@@ -17,6 +17,12 @@ class PicobrickRackEnvTest < Picotest::Test
     end
   end
 
+  class RaisingBody < ClosableBody
+    def each
+      raise "broken body"
+    end
+  end
+
   def env_for(meta = {})
     Picobrick::RackEnv.build(meta, input: Picobrick::RackEnv::Input.new(""))
   end
@@ -89,9 +95,22 @@ class PicobrickRackEnvTest < Picotest::Test
     assert_equal("abc", body)
   end
 
-  def test_normalize_drops_body_for_204_and_304
-    assert_equal("", Picobrick::RackEnv.normalize_response({ "REQUEST_METHOD" => "GET" }, 204, {}, ["x"])[2])
-    assert_equal("", Picobrick::RackEnv.normalize_response({ "REQUEST_METHOD" => "GET" }, 304, {}, ["x"])[2])
+  def test_normalize_drops_body_for_bodiless_statuses
+    [204, 205, 304].each do |status|
+      assert_equal("", Picobrick::RackEnv.normalize_response({ "REQUEST_METHOD" => "GET" }, status, {}, ["x"])[2])
+    end
+  end
+
+  def test_normalize_drops_content_headers_for_bodiless_statuses
+    _status, headers, _body = Picobrick::RackEnv.normalize_response({ "REQUEST_METHOD" => "GET" }, 304,
+                                                          { "content-type" => "text/plain", "content-length" => "1", "etag" => "x" }, [])
+    assert_equal({ "etag" => "x" }, headers)
+  end
+
+  def test_normalize_drops_rack_headers
+    _status, headers, _body = Picobrick::RackEnv.normalize_response({ "REQUEST_METHOD" => "GET" }, 200,
+                                                          { "rack.hijack" => "x", "x-a" => "1" }, [])
+    assert_equal({ "x-a" => "1" }, headers)
   end
 
   def test_normalize_closes_the_body
@@ -100,12 +119,27 @@ class PicobrickRackEnvTest < Picotest::Test
     assert(body.closed)
   end
 
+  def test_normalize_closes_the_body_when_each_raises
+    body = RaisingBody.new([])
+    assert_raise(RuntimeError) { Picobrick::RackEnv.normalize_response({ "REQUEST_METHOD" => "GET" }, 200, {}, body) }
+    assert(body.closed)
+  end
+
   def test_response_finished_callbacks_all_run_even_if_one_raises
     calls = []
     env = env_for("REQUEST_METHOD" => "GET")
-    env["rack.response_finished"] << ->(_e, _s, _h, _err) { raise "boom" }
     env["rack.response_finished"] << ->(_e, status, _h, _err) { calls << status }
+    env["rack.response_finished"] << ->(_e, _s, _h, _err) { raise "boom" }
     Picobrick::RackEnv.run_response_finished(env, 200, {}, nil)
     assert_equal([200], calls)
+  end
+
+  def test_response_finished_callbacks_run_in_reverse_order
+    calls = []
+    env = env_for("REQUEST_METHOD" => "GET")
+    env["rack.response_finished"] << ->(_e, _s, _h, _err) { calls << :first }
+    env["rack.response_finished"] << ->(_e, _s, _h, _err) { calls << :second }
+    Picobrick::RackEnv.run_response_finished(env, 200, {}, nil)
+    assert_equal([:second, :first], calls)
   end
 end

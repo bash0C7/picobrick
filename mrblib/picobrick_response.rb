@@ -1,21 +1,22 @@
 # Picobrick::Response。status line・header・bodyを書き出す。
 #
-# 書き込みは旧app/admin/backend/http_server.rbの`safe_write`で実機確認した
-# 規則を引き継ぐ:
+# 書き込みの規則:
 # 1. `File.read`で読んだバイナリは、UTF-8として見たときの文字数が`bytesize`より
 #    小さくなることがある。`String#[](offset, len)`は文字offsetで切るので、
 #    byte数で進めながら使うと途中からnilが返り、書き込みが進まなくなる。
 #    切り出しは必ず`byteslice`で行う。
-# 2. 送信バッファが埋まっているだけの`write`は、例外を投げずに0を返すことが
-#    ある。相手が生きている前提で、間を置いて(`MAX_WRITE_RETRIES`回まで)再試行する。
-# 3. SIGPIPEを無視している(src/sigpipe.c)ので、相手が接続を切ったときの
-#    `write`は`RuntimeError`を投げる。これは相手が戻ってこないので、短い
-#    `MAX_WRITE_EXCEPTION_RETRIES`で諦めて投げ直す。
+# 2. `BasicSocket#write`は内部で`send`を繰り返し、途中まで送ってから例外を
+#    投げることがあり、どこまで送れたかが分からない。`send`を直接呼び、送れた
+#    byte数でoffsetを進める。
+# 3. RP2040(lwIP)の`send`は、送信バッファの空きが渡した長さより小さいと
+#    `RuntimeError`を投げる(TCP_SND_BUFは8 * TCP_MSS)。1回に渡す長さを
+#    TCP_MSSにし、例外は間を置いて`MAX_WRITE_RETRIES`回まで再試行する。
+#    SIGPIPEを無視している(src/sigpipe.c)ので、相手が接続を切ったときも
+#    `RuntimeError`になり、再試行が尽きたら投げ直す。
 module Picobrick
   module Response
-    CHUNK = 16_384
-    MAX_WRITE_RETRIES = 2000
-    MAX_WRITE_EXCEPTION_RETRIES = 5
+    CHUNK = 1460
+    MAX_WRITE_RETRIES = 200
     WRITE_RETRY_INTERVAL_MS = 10
     # 書き出し側が決めるheader。appが渡しても捨てる
     OWN_HEADERS = %w[content-length connection transfer-encoding]
@@ -30,14 +31,14 @@ module Picobrick
 
         value.to_s.split("\n").each { |v| text << "#{key}: #{v}\r\n" }
       end
-      text << "content-length: #{body_size}\r\n"
+      text << "content-length: #{body_size}\r\n" unless Picobrick.bodiless_status?(status)
       text << "connection: #{keep_alive ? 'keep-alive' : 'close'}\r\n\r\n"
       text
     end
 
     # HEADではContent-Lengthだけ本来の長さを書き、bodyは送らない。
     def self.write(socket, status, headers, body, keep_alive: false, head_only: false)
-      body = body.to_s
+      body = Picobrick.bodiless_status?(status) ? "" : body.to_s
       safe_write(socket, head(status, headers, body.bytesize, keep_alive))
       safe_write(socket, body) unless head_only
     end
@@ -48,27 +49,16 @@ module Picobrick
     end
 
     def self.write_chunk(socket, data, offset)
-      zero_retries = 0
-      exception_retries = 0
+      retries = 0
       while true
-        written = begin
-          socket.write(data.byteslice(offset, CHUNK)).to_i
+        begin
+          return socket.send(data.byteslice(offset, CHUNK), 0)
         rescue RuntimeError => e
-          exception_retries += 1
-          raise e if exception_retries > MAX_WRITE_EXCEPTION_RETRIES
+          retries += 1
+          raise e if retries > MAX_WRITE_RETRIES
 
           sleep_ms WRITE_RETRY_INTERVAL_MS
-          nil
         end
-        next unless written
-        return written if written > 0
-
-        zero_retries += 1
-        if zero_retries > MAX_WRITE_RETRIES
-          raise "send stalled after #{zero_retries} retries at offset #{offset}/#{data.bytesize}"
-        end
-
-        sleep_ms WRITE_RETRY_INTERVAL_MS
       end
     end
   end
